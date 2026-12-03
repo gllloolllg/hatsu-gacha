@@ -42,10 +42,6 @@
         <button onclick="location.reload()" id="resetBtn">もういちど</button>
 
      </div>
-    <audio id="mawasu" src="mawasu.mp3" preload="auto"></audio>
-    <audio id="deru" src="deru.mp3" preload="auto"></audio>
-    <audio id="se" src="se.mp3" preload="auto"></audio>
-
 <script>
     const imghandle = document.getElementById('handle');
     const keihinimg = document.getElementById("keihinImg");
@@ -53,21 +49,75 @@
     let angle = 0;         // 現在の回転角度を保持
     let isAnimating = false; // アニメ中の連打防止フラグ
 
-    
-    const mawasu = document.getElementById("mawasu");
-    mawasu.volume = 0.3;
-    const deru = document.getElementById("deru");
-    deru.volume = 0.5;
+    const sounds = {
+        mawasu: { url: "mawasu.mp3", volume: 0.3 },
+        deru: { url: "deru.mp3", volume: 0.5 },
+        se: { url: "se.mp3", volume: 0.5 },
+    };
+    let audioContext;
+
+    async function prepareAudio() {
+        const AudioContext = window.AudioContext || window.webkitAudioContext;
+        if (!AudioContext) return;
+
+        try {
+            audioContext ??= new AudioContext();
+            // タイマー内で再生できるよう、クリック中に音声を有効にする。
+            if (audioContext.state !== "running") await audioContext.resume();
+        } catch (error) {
+            console.warn("効果音を有効にできませんでした", error);
+        }
+    }
+
+    async function loadSound(url) {
+        const response = await fetch(url);
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        return audioContext.decodeAudioData(await response.arrayBuffer());
+    }
+
+    async function playSound(sound) {
+        if (!audioContext) return;
+
+        try {
+            sound.buffer ??= loadSound(sound.url);
+            const buffer = await sound.buffer;
+            const source = audioContext.createBufferSource();
+            const gain = audioContext.createGain();
+            source.buffer = buffer;
+            gain.gain.value = sound.volume;
+            source.connect(gain).connect(audioContext.destination);
+
+            // 同じ効果音を鳴らすときは毎回先頭から再生する。
+            sound.source?.stop();
+            source.onended = () => {
+                source.disconnect();
+                gain.disconnect();
+                if (sound.source === source) sound.source = undefined;
+            };
+            source.start();
+            sound.source = source;
+        } catch (error) {
+            sound.buffer = undefined;
+            console.warn(`効果音を再生できませんでした: ${sound.url}`, error);
+        }
+    }
 
     imghandle.addEventListener('click', () => {
         if (isAnimating) return; // アニメ中は無視
         isAnimating = true;
-                
+        prepareAudio();
 
-        // 景品の抽選
-        const num = Math.floor(Math.random() * 3) + 1; //個数を入力
-        const fileName = String(num).padStart(2, "0") + ".png";
-        keihinimg.src = `image/keihin/${fileName}`;
+        // 景品の抽選（01〜05は4口ずつ、06は3口）
+        const prizes = [
+            "image/keihin/01.png",
+            "image/keihin/02.png",
+            "image/keihin/03.png",
+            "image/04.png",
+            "image/05.png",
+            "image/06.png",
+        ];
+        const ticket = Math.floor(Math.random() * 23);
+        keihinimg.src = prizes[Math.floor(ticket / 4)];
 
         // 3回繰り返す
         for (let i = 1; i <= 3; i++) {
@@ -78,8 +128,7 @@
         setTimeout(() => {
             angle += 90; // 90度ずつ右回転
             imghandle.style.transform = `rotate(${angle}deg)`;
-            mawasu.currentTime = 0;
-            mawasu.play();
+            playSound(sounds.mawasu);
 
             // 最後の回転が終わって0.5秒待ってからフラグ解除
             if (i === 3) {
@@ -89,8 +138,7 @@
                 opencapsule();
             }, 500); // 最後の「0.5秒停止」分
             setTimeout(() => {
-                deru.currentTime = 0;
-                deru.play();
+                playSound(sounds.deru);
             }, 900); 
             }
         }, (i - 1) * 1000); // 1秒ごと(=0.5秒回転+0.5秒停止)
@@ -118,11 +166,8 @@
         capsuleUe.classList.add('move-up');
         capsuleSita.classList.add('move-down');
         modal.classList.add("bg-img");
-        // 音を鳴らす
-        const se = document.getElementById("se");
-        se.volume = 0.5;
-        se.currentTime = 0; // 毎回先頭から
-        se.play();
+        prepareAudio();
+        playSound(sounds.se);
         setTimeout(() => {
             keihinBox.classList.add("zoom");
         }, 500);
